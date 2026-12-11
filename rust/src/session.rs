@@ -374,7 +374,7 @@ fn recognize(
     let send_result = (|| -> AppResult<()> {
         let mut reader = spool.reader()?;
         let mut offset = 0;
-        let mut packet = [0u8; 6400];
+        let mut packet = [0u8; crate::spool::PACKET_BYTES];
         loop {
             if cancel.load(Ordering::Acquire) {
                 return Err(AppError::Cancelled);

@@ -279,21 +279,14 @@ pub fn run() -> AppResult<()> {
             let open_device = app.config.preferences.enable_device_warmup;
             app.warmup = Some(thread::spawn(move || audio::warmup(open_device, cancel)));
         }
-        app.status = if app.config.credentials_need_reentry {
-            language
+        if app.config.credentials_need_reentry {
+            app.status = language
                 .t(
                     "无法解密旧凭据，请重新输入。",
                     "Stored credentials could not be decrypted. Please re-enter them.",
                 )
-                .into()
-        } else {
-            language
-                .t(
-                    "请填写凭据并保存，然后到其他应用试用。",
-                    "Save your credentials, then use Right Alt in another app.",
-                )
-                .into()
-        };
+                .into();
+        }
         if !std::env::args().any(|a| a == "--background") || !app.config.provider.has_credentials()
         {
             DISPATCHING.with(|f| f.set(true));
@@ -361,13 +354,6 @@ unsafe extern "system" fn window_proc(
             }
             return LRESULT(0);
         }
-        if message == WM_NOTIFY && lparam.0 != 0 {
-            let header = &*(lparam.0 as *const NMHDR);
-            if header.idFrom == 130 && header.code == TCN_SELCHANGING {
-                return LRESULT(1);
-            }
-            return DefWindowProcW(hwnd, message, wparam, lparam);
-        }
         let overlay_paint = message == WM_PAINT && hwnd == (*ptr).overlay;
         if message == WM_ERASEBKGND && hwnd == (*ptr).overlay {
             return LRESULT(1);
@@ -377,7 +363,6 @@ unsafe extern "system" fn window_proc(
             WM_CLOSE
                 | WM_COMMAND
                 | WM_DRAWITEM
-                | WM_NOTIFY
                 | ACTIVATE
                 | hotkey::KEY
                 | session::NOTIFY
@@ -448,78 +433,6 @@ unsafe extern "system" fn window_proc(
                         HBRUSH(GetStockObject(WHITE_BRUSH).0),
                     );
                     crate::graphics::paint_brand(item.hDC, item.rcItem);
-                    return LRESULT(1);
-                }
-                if item.CtlID == 130 {
-                    let s = |v| (v * app.dpi + 48) / 96;
-                    let white = HBRUSH(GetStockObject(WHITE_BRUSH).0);
-                    FillRect(item.hDC, &item.rcItem, white);
-                    let border = CreateSolidBrush(COLORREF(0xacacac));
-                    let mut panel = item.rcItem;
-                    panel.top += s(21);
-                    FrameRect(item.hDC, &panel, border);
-                    let old = SelectObject(item.hDC, app.font.into());
-                    let _ = SetBkMode(item.hDC, TRANSPARENT);
-                    let mut left = item.rcItem.left;
-                    for (index, label) in [
-                        app.t("文字润色", "Text polishing"),
-                        app.t("语音识别", "Speech recognition"),
-                    ]
-                    .into_iter()
-                    .enumerate()
-                    {
-                        let mut text = wide(label);
-                        let count = text.len() - 1;
-                        let mut size = SIZE::default();
-                        let _ = GetTextExtentPoint32W(item.hDC, &text[..count], &mut size);
-                        let mut rect = RECT {
-                            left,
-                            top: item.rcItem.top,
-                            right: left + size.cx + s(14),
-                            bottom: item.rcItem.top + s(22),
-                        };
-                        let background = if index == 0 {
-                            CreateSolidBrush(COLORREF(0xf0f0f0))
-                        } else {
-                            white
-                        };
-                        FillRect(item.hDC, &rect, background);
-                        FrameRect(item.hDC, &rect, border);
-                        if index == 0 {
-                            let _ = DeleteObject(background.into());
-                        } else {
-                            let gap = RECT {
-                                left: rect.left + 1,
-                                right: rect.right - 1,
-                                top: rect.bottom - 1,
-                                bottom: rect.bottom,
-                            };
-                            FillRect(item.hDC, &gap, white);
-                        }
-                        SetTextColor(
-                            item.hDC,
-                            if index == 0 {
-                                COLORREF(0x838383)
-                            } else {
-                                COLORREF(0)
-                            },
-                        );
-                        DrawTextW(
-                            item.hDC,
-                            &mut text[..count],
-                            &mut rect,
-                            DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX,
-                        );
-                        left = rect.right;
-                    }
-                    SelectObject(item.hDC, old);
-                    let _ = DeleteObject(border.into());
-                    return LRESULT(1);
-                }
-            }
-            WM_NOTIFY if lparam.0 != 0 => {
-                let header = &*(lparam.0 as *const NMHDR);
-                if header.idFrom == 130 && header.code == TCN_SELCHANGING {
                     return LRESULT(1);
                 }
             }

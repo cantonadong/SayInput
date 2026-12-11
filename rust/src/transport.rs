@@ -259,7 +259,7 @@ impl SpeechConnection {
         provider.validate()?;
         unsafe {
             let session = Internet(WinHttpOpen(
-                PCWSTR(wide("SayInput/1.5 Rust").as_ptr()),
+                PCWSTR(wide("SayInput/1.6.0 Rust").as_ptr()),
                 WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                 PCWSTR::null(),
                 PCWSTR::null(),

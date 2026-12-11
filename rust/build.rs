@@ -46,8 +46,8 @@ fn main() {
 3 ICON "{}"
 1 24 "{}"
 1 VERSIONINFO
-FILEVERSION 1,5,0,0
-PRODUCTVERSION 1,5,0,0
+FILEVERSION 1,6,0,0
+PRODUCTVERSION 1,6,0,0
 FILEFLAGSMASK 0x3fL
 FILEOS 0x40004L
 FILETYPE 0x1L
@@ -58,11 +58,11 @@ BEGIN
   BEGIN
    VALUE "CompanyName", "SayInput"
    VALUE "FileDescription", "SayInput - Native voice input"
-   VALUE "FileVersion", "1.5.0.0"
+   VALUE "FileVersion", "1.6.0.0"
    VALUE "InternalName", "SayInput"
    VALUE "OriginalFilename", "SayInput.exe"
    VALUE "ProductName", "SayInput"
-   VALUE "ProductVersion", "1.5.0 Rust"
+   VALUE "ProductVersion", "1.6.0 Rust"
   END
  END
  BLOCK "VarFileInfo"

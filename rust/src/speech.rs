@@ -1,3 +1,19 @@
+#[test]
+fn audio_frame_preserves_pcm_and_payload_size() {
+    let pcm = [42; crate::spool::PACKET_BYTES];
+    let frame = encode_audio(&pcm, true, None).unwrap();
+    let mut offset = 4;
+    assert_eq!(
+        number(&frame, &mut offset).unwrap() as usize,
+        frame.len() - 8
+    );
+    let mut decoded = Vec::new();
+    GzDecoder::new(&frame[offset..])
+        .read_to_end(&mut decoded)
+        .unwrap();
+    assert_eq!(decoded, pcm);
+}
+
 use crate::error::{AppError, AppResult};
 use flate2::{Compression, read::GzDecoder, write::GzEncoder};
 use std::io::{Read, Write};
@@ -9,7 +25,7 @@ pub struct SeedResponse {
     pub error_code: Option<u32>,
 }
 pub fn encode_configuration() -> AppResult<Vec<u8>> {
-    let json = serde_json::json!({"user":{"uid":"sayinput"},"audio":{"format":"pcm","codec":"raw","rate":16000,"bits":16,"channel":1},"request":{"model_name":"bigmodel","enable_itn":true,"enable_punc":true,"show_utterances":true,"result_type":"full"}});
+    let json = serde_json::json!({"user":{"uid":"sayinput"},"audio":{"format":"pcm","codec":"raw","rate":16000,"bits":16,"channel":1},"request":{"model_name":"bigmodel","enable_itn":true,"enable_punc":true,"enable_nonstream":true,"show_utterances":false,"result_type":"full"}});
     encode(
         &serde_json::to_vec(&json).map_err(|_| AppError::Protocol)?,
         1,
@@ -36,9 +52,6 @@ fn encode(
     if payload.len() > MAX_PAYLOAD {
         return Err(AppError::Protocol);
     }
-    let mut gzip = GzEncoder::new(Vec::new(), Compression::fast());
-    gzip.write_all(payload).map_err(|_| AppError::Protocol)?;
-    let compressed = gzip.finish().map_err(|_| AppError::Protocol)?;
     let mut result = vec![
         0x11,
         (kind << 4) | if final_frame { 2 } else { 0 } | u8::from(sequence.is_some()),
@@ -48,8 +61,14 @@ fn encode(
     if let Some(seq) = sequence {
         result.extend(seq.to_be_bytes());
     }
-    result.extend((compressed.len() as u32).to_be_bytes());
-    result.extend(compressed);
+    let size_offset = result.len();
+    result.reserve(payload.len() + 64);
+    result.extend([0; 4]);
+    let mut gzip = GzEncoder::new(&mut result, Compression::fast());
+    gzip.write_all(payload).map_err(|_| AppError::Protocol)?;
+    gzip.finish().map_err(|_| AppError::Protocol)?;
+    let size = result.len() - size_offset - 4;
+    result[size_offset..size_offset + 4].copy_from_slice(&(size as u32).to_be_bytes());
     Ok(result)
 }
 pub fn decode(frame: &[u8]) -> AppResult<SeedResponse> {
@@ -105,13 +124,16 @@ pub fn decode(frame: &[u8]) -> AppResult<SeedResponse> {
     if serialization != 1 {
         return Err(AppError::Protocol);
     }
-    let value: serde_json::Value =
-        serde_json::from_slice(&payload).map_err(|_| AppError::Protocol)?;
-    let text = match value.get("result").and_then(|r| r.get("text")) {
-        None | Some(serde_json::Value::Null) => String::new(),
-        Some(serde_json::Value::String(s)) => s.clone(),
-        _ => return Err(AppError::Protocol),
-    };
+    #[derive(serde::Deserialize)]
+    struct Response {
+        result: Option<Transcript>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Transcript {
+        text: Option<String>,
+    }
+    let response: Response = serde_json::from_slice(&payload).map_err(|_| AppError::Protocol)?;
+    let text = response.result.and_then(|r| r.text).unwrap_or_default();
     Ok(SeedResponse {
         text,
         is_final: flags & 2 != 0,

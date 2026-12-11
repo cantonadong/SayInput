@@ -62,16 +62,19 @@ impl App {
         h
     }
     pub(super) unsafe fn show_settings(&mut self) {
-        if !self.settings.is_invalid() {
+        if IsWindow(Some(self.settings)).as_bool() {
             let _ = ShowWindow(self.settings, SW_RESTORE);
+            if MonitorFromWindow(self.settings, MONITOR_DEFAULTTONULL).is_invalid() {
+                let _ = SetWindowPos(self.settings, None, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+            }
             let _ = SetForegroundWindow(self.settings);
             return;
         }
         self.building = true;
         self.devices = audio::devices().unwrap_or_default();
         let s = |v: i32| v * self.dpi / 96;
-        let width = s(430);
-        let height = s(700);
+        let width = s(480);
+        let height = s(624);
         let mut work = RECT::default();
         let _ = SystemParametersInfoW(
             SPI_GETWORKAREA,
@@ -79,6 +82,14 @@ impl App {
             Some((&mut work as *mut RECT).cast()),
             SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
         );
+        // A minimized window or a disconnected monitor can leave off-screen coordinates.
+        self.window_bounds = self.window_bounds.filter(|r| {
+            let title = POINT {
+                x: r.left + width / 2,
+                y: r.top + s(12),
+            };
+            !MonitorFromPoint(title, MONITOR_DEFAULTTONULL).is_invalid()
+        });
         let x = self
             .window_bounds
             .map_or(work.left + (work.right - work.left - width) / 2, |r| r.left);
@@ -108,22 +119,20 @@ impl App {
             None,
             x,
             y,
-            s(430),
-            s(700),
+            s(480),
+            s(624),
             SWP_NOZORDER | SWP_NOACTIVATE,
         );
-        self.font = CreateFontIndirectW(&crate::graphics::message_font(self.dpi, 12, 400));
-        self.title_font = CreateFontIndirectW(&crate::graphics::message_font(self.dpi, 16, 600));
-        self.label_font = CreateFontIndirectW(&crate::graphics::message_font(self.dpi, 12, 600));
+        self.font = CreateFontIndirectW(&crate::graphics::message_font(self.dpi, 14, 400));
+        self.title_font = CreateFontIndirectW(&crate::graphics::message_font(self.dpi, 19, 600));
+        self.label_font = CreateFontIndirectW(&crate::graphics::message_font(self.dpi, 14, 600));
         let mut client = RECT::default();
         let _ = GetClientRect(self.settings, &mut client);
         let cw = client.right * 96 / dpi as i32;
         let ch = client.bottom * 96 / dpi as i32;
         let content = cw - 48;
         let footer = ch - 20 - 32;
-        let tabs_bottom = footer - 20;
-        // Mirrors MainWindow.xaml: 24/18 outer margin, 42px brand, 18px gaps,
-        // 64px label column and three equal footer buttons.
+        let recovery_bottom = footer - 8;
         let title = self.t("SayInput 设置", "SayInput Settings");
         let measure = |text: &str, font: HFONT| {
             let dc = GetDC(Some(self.settings));
@@ -136,8 +145,6 @@ impl App {
             (size.cx * 96 + self.dpi - 1) / self.dpi
         };
         let title_width = measure(title, self.title_font);
-        let startup_width = measure(self.t("开机启动", "Start with Windows"), self.font) + 17;
-        let hold_width = measure(self.t("按住", "Hold"), self.font) + 17;
         let brand_start = (cw - (42 + 12 + title_width)) / 2;
         self.add(
             w!("STATIC"),
@@ -177,7 +184,7 @@ impl App {
                 WINDOW_STYLE(windows::Win32::System::SystemServices::SS_CENTERIMAGE.0),
                 24,
                 y,
-                64,
+                94,
                 20,
             );
             send(
@@ -192,9 +199,9 @@ impl App {
             self.t("开机启动", "Start with Windows"),
             STARTUP,
             WINDOW_STYLE(BS_AUTOCHECKBOX as u32) | WS_TABSTOP,
-            88,
+            118,
             76,
-            startup_width,
+            cw / 2 - 90,
             20,
         );
         self.add(
@@ -202,9 +209,9 @@ impl App {
             self.t("显示实时文字", "Live transcript"),
             PARTIAL,
             WINDOW_STYLE(BS_AUTOCHECKBOX as u32) | WS_TABSTOP,
-            88 + startup_width + 26,
+            cw / 2 + 32,
             76,
-            content - 160,
+            cw / 2 - 56,
             20,
         );
         self.add(
@@ -212,9 +219,9 @@ impl App {
             self.t("按住", "Hold"),
             HOLD,
             WINDOW_STYLE(BS_AUTORADIOBUTTON as u32) | WS_GROUP | WS_TABSTOP,
-            88,
+            118,
             110,
-            hold_width,
+            cw / 2 - 90,
             20,
         );
         self.add(
@@ -222,18 +229,18 @@ impl App {
             self.t("点击", "Toggle"),
             TOGGLE,
             WINDOW_STYLE(BS_AUTORADIOBUTTON as u32) | WS_TABSTOP,
-            88 + hold_width + 46,
+            cw / 2 + 32,
             110,
-            70,
+            cw / 2 - 56,
             20,
         );
-        let device_width = content - 64 - 96 - 8;
+        let device_width = content - 94 - 96 - 8;
         let devices = self.add(
             w!("COMBOBOX"),
             "",
             DEVICE,
             WINDOW_STYLE(CBS_DROPDOWNLIST as u32) | WS_TABSTOP | WS_VSCROLL,
-            88,
+            118,
             146,
             device_width,
             240,
@@ -264,7 +271,7 @@ impl App {
             .position(|d| Some(&d.id) == self.draft.preferences.microphone_device_id.as_ref())
             .map_or(0, |i| i + 1);
         send(devices, CB_SETCURSEL, WPARAM(index), LPARAM(0));
-        self.add(
+        let test = self.add(
             w!("BUTTON"),
             self.t("测试", "Test"),
             TEST,
@@ -274,56 +281,70 @@ impl App {
             96,
             32,
         );
+        // A native combo box adds DPI-dependent borders to the selection height.
+        let mut bounds = RECT::default();
+        if GetWindowRect(devices, &mut bounds).is_ok() {
+            let _ = SetWindowPos(
+                test,
+                None,
+                0,
+                0,
+                s(96),
+                bounds.bottom - bounds.top,
+                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+        }
         let meter = self.add(
             PROGRESS_CLASSW,
             "",
             METER,
             WINDOW_STYLE(0),
-            88,
-            186,
-            content - 64,
-            14,
+            118,
+            184,
+            content - 94,
+            8,
         );
         send(meter, PBM_SETRANGE32, WPARAM(0), LPARAM(1000));
         send(meter, PBM_SETBARCOLOR, WPARAM(0), LPARAM(0x003bd820));
-        self.add(
+        self.add(w!("STATIC"), "", 0, WINDOW_STYLE(0x10), 24, 212, content, 2);
+        let center = WINDOW_STYLE(windows::Win32::System::SystemServices::SS_CENTER.0);
+        let section = self.add(
             w!("STATIC"),
-            "",
-            130,
-            WINDOW_STYLE(windows::Win32::System::SystemServices::SS_OWNERDRAW.0),
-            24,
-            218,
-            content,
-            tabs_bottom - 218,
-        );
-        let inner_x = 40;
-        let inner_width = content - 32;
-        let mut row = 253;
-        let provider_label = self.add(
-            w!("STATIC"),
-            self.t("服务商", "Provider"),
+            self.t("语音识别", "Speech recognition"),
             0,
-            WINDOW_STYLE(0),
-            inner_x,
-            row,
-            inner_width,
-            16,
+            center,
+            24,
+            228,
+            content,
+            24,
         );
         send(
-            provider_label,
+            section,
             WM_SETFONT,
             WPARAM(self.label_font.0 as usize),
             LPARAM(0),
         );
-        row += 22;
+        let inner_x = 24;
+        let inner_width = content;
+        let mut row = 264;
+        self.add(
+            w!("STATIC"),
+            self.t("服务商", "Provider"),
+            0,
+            WINDOW_STYLE(0),
+            24,
+            row + 7,
+            94,
+            22,
+        );
         let provider = self.add(
             w!("COMBOBOX"),
             "",
             120,
-            WINDOW_STYLE(CBS_DROPDOWNLIST as u32),
-            inner_x,
+            WINDOW_STYLE(CBS_DROPDOWNLIST as u32) | WS_DISABLED,
+            118,
             row,
-            inner_width,
+            content - 94,
             80,
         );
         send(
@@ -339,53 +360,25 @@ impl App {
             LPARAM(wide(self.t("火山引擎", "Volcengine")).as_ptr() as isize),
         );
         send(provider, CB_SETCURSEL, WPARAM(0), LPARAM(0));
-        let _ = EnableWindow(provider, false);
-        row += 46;
-        self.add(
-            w!("STATIC"),
-            "API Key",
-            0,
-            WINDOW_STYLE(0),
-            inner_x,
-            row,
-            inner_width,
-            16,
-        );
-        row += 22;
-        self.add(
-            w!("EDIT"),
-            &self.draft.provider.api_key,
-            API,
-            WS_BORDER | WS_TABSTOP | WINDOW_STYLE((ES_PASSWORD | ES_AUTOHSCROLL) as u32),
-            inner_x,
-            row,
-            inner_width,
-            32,
-        );
-        row += 46;
-        self.add(
-            w!("STATIC"),
-            "Resource ID",
-            0,
-            WINDOW_STYLE(0),
-            inner_x,
-            row,
-            inner_width,
-            16,
-        );
-        row += 22;
-        self.add(
-            w!("EDIT"),
-            &self.draft.provider.resource_id,
-            RESOURCE,
-            WS_BORDER | WS_TABSTOP | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
-            inner_x,
-            row,
-            inner_width,
-            32,
-        );
-        row += 46;
-        let button_group = (cw - 182) / 2;
+        row += 44;
+        for (label, id, value, style) in [
+            ("API Key", API, &self.draft.provider.api_key, ES_PASSWORD),
+            ("Resource ID", RESOURCE, &self.draft.provider.resource_id, 0),
+        ] {
+            self.add(w!("STATIC"), label, 0, WINDOW_STYLE(0), 24, row + 7, 94, 22);
+            self.add(
+                w!("EDIT"),
+                value,
+                id,
+                WS_BORDER | WS_TABSTOP | WINDOW_STYLE((style | ES_AUTOHSCROLL) as u32),
+                118,
+                row,
+                content - 94,
+                30,
+            );
+            row += 44;
+        }
+        let button_group = (cw - 270) / 2;
         self.add(
             w!("BUTTON"),
             "",
@@ -393,7 +386,7 @@ impl App {
             WS_TABSTOP,
             button_group,
             row,
-            82,
+            130,
             32,
         );
         self.add(
@@ -401,9 +394,9 @@ impl App {
             self.t("测试连接", "Test connection"),
             CONNECT,
             WS_TABSTOP,
-            button_group + 90,
+            button_group + 140,
             row,
-            92,
+            130,
             32,
         );
         row += 42;
@@ -411,7 +404,7 @@ impl App {
             w!("STATIC"),
             &self.status,
             STATUS,
-            WINDOW_STYLE(0),
+            center,
             inner_x,
             row,
             inner_width,
@@ -425,16 +418,16 @@ impl App {
             inner_x,
             row + 44,
             inner_width,
-            (tabs_bottom - row - 60).clamp(0, 55),
+            (recovery_bottom - row - 44).clamp(0, 55),
         );
         if self.recovery.is_none() {
             let _ = ShowWindow(recovery, SW_HIDE);
         }
-        let group = (cw - 296) / 2;
+        let group = (cw - 410) / 2;
         for (id, zh, en, x) in [
             (SAVE, "保存", "Save", group),
-            (MINIMIZE, "最小化", "Minimize", group + 102),
-            (EXIT, "退出", "Exit", group + 204),
+            (MINIMIZE, "最小化", "Minimize", group + 140),
+            (EXIT, "退出", "Exit", group + 280),
         ] {
             self.add(
                 w!("BUTTON"),
@@ -443,7 +436,7 @@ impl App {
                 WS_TABSTOP,
                 x,
                 footer,
-                92,
+                130,
                 32,
             );
         }
@@ -451,16 +444,6 @@ impl App {
         self.check(PARTIAL, self.draft.preferences.show_partial);
         self.check(HOLD, self.draft.preferences.recording_trigger_mode == 1);
         self.check(TOGGLE, self.draft.preferences.recording_trigger_mode == 0);
-        // The tab background must stay behind its sibling form controls.
-        let _ = SetWindowPos(
-            self.control(130),
-            Some(HWND_BOTTOM),
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
-        );
         self.building = false;
         self.refresh_controls();
         let _ = ShowWindow(self.settings, SW_SHOW);
@@ -490,7 +473,9 @@ impl App {
     pub(super) unsafe fn destroy_settings(&mut self) {
         if !self.settings.is_invalid() {
             let mut bounds = RECT::default();
-            if GetWindowRect(self.settings, &mut bounds).is_ok() {
+            if !IsIconic(self.settings).as_bool()
+                && GetWindowRect(self.settings, &mut bounds).is_ok()
+            {
                 self.window_bounds = Some(bounds);
             }
             let old = self.settings;

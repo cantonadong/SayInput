@@ -1,5 +1,49 @@
 # VoiceTyper 开发进展
 
+## 2026-12-12 SayInput v1.6.0 发布
+
+- 按用户要求从上次发布的 1.5.0 增加 0.1，同步 Cargo、PE、manifest、客户端标识及 README。正常 Windows 用户的 gh auth status 确认 keyring 有效，git fetch origin main 后分支差异 0/0。
+- powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-rust.ps1 成功，FileVersion 1.6.0.0。已核对 ZIP 仅含 SayInput.exe 和 SHA256SUMS.txt，EXE 与部署文件逐字节一致。ZIP SHA-256 为 1bcd5230a4041d52864972184e28654ea64e82a7a9d9fdb8367050af08dd0a8b。
+- 未运行测试。发布后核对远端标签和附件摘要，真实转写准确率、终稿延迟和不同 DPI 下的界面仍待人工验收。
+
+## 2026-12-12 SayInput 1.5.6
+
+- 麦克风测试按钮与原生下拉框共用顶部位置，并按下拉框实际像素高度调整，避免 DPI 变化时边框高度不一致。语音识别标题下新增锁定为火山引擎的服务商下拉框。窗口高度增至 624，保留状态和恢复文本空间。
+- cargo fmt、powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-rust.ps1 成功，部署哈希一致。原入口已启动，设置窗口响应正常。未运行测试，下一步人工确认缩放下的麦克风行对齐和服务商显示。
+
+## 2026-12-12 SayInput 1.5.5
+
+- 用户明确保留 480×580 单页居中布局，仅恢复旧版原生按钮、下拉框和输入框。移除设置控件子类与自绘圆角，保留窗口离屏修复。中途整页回退构建已由同版本最终构建覆盖。
+- cargo fmt 和 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-rust.ps1 成功，最终部署哈希一致，已启动原入口。WaitForInputIdle 返回时窗口尚未就绪，随后确认设置窗口句柄非零且响应正常。未运行测试，下一步人工确认原生控件外观及托盘恢复。
+
+## 2026-12-12 SayInput 1.5.4
+
+- 最小化时不再记录窗口矩形，重建前检查标题栏是否仍在显示器内，恢复现有窗口时处理完全离屏情况。此前可能把最小化后的屏幕外坐标用于重建。
+- 移除设置控件硬裁剪和 FrameRgn，复用 GDI+ 圆角路径，以抗锯齿填充外角并描边。未更改悬浮窗样式。
+- cargo fmt 与 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-rust.ps1 成功，部署哈希一致。原路径启动版本 1.5.4.0，设置窗口句柄非零且响应正常。未运行测试，仍需人工确认标题栏最小化后从托盘恢复、多屏切换和圆角观感。
+
+## 2026-12-12 SayInput 1.5.3
+
+- 保持设置窗口宽高，按系统字体测量并居中品牌标题，居中分区标题、状态和两组等宽操作按钮。按钮、设备下拉框和凭据框共用随 DPI 缩放的圆角区域，沿区域补绘边框以避免裁剪后边角断线。移除默认填写提示，保留错误提示。
+- cargo fmt、powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-rust.ps1 成功，部署哈希一致，已启动原入口，文件版本 1.5.3.0。未运行测试，下一步人工确认不同 DPI 的圆角、焦点边框与下拉展开效果。
+
+## 2026-12-12 SayInput 1.5.2
+
+- 仅调整设置窗口，改为 480×580 单页，增大字号，对齐选项与输入框，用标题显示唯一服务商，移除灰置标签和自绘背景。悬浮窗保持原样。用户决定不引入离线模型。
+- 配置确认与转写共用的解码路径直接反序列化所需文本，省去完整 JSON 树与文本克隆。构建前修复 PowerShell 管道导致的新增中文乱码。
+- cargo fmt 和 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-rust.ps1 成功，部署哈希一致，原路径启动，FileVersion 1.5.2.0。未运行测试。下一步人工核对不同缩放下的英文标签、凭据编辑、恢复文本空间和真实服务响应兼容性。
+
+## 2026-12-12 SayInput 1.5.1
+
+- 流式配置请求整句二遍识别，关闭未消费的分句详情，保留全文、标点与数字转换。压缩直接写入发送帧，磁盘缓冲跨过 6400 字节边界时才通知发送线程，停止与取消仍立即通知。
+- 默认脚本策略阻止直接执行。使用 powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-rust.ps1 构建及部署成功，哈希一致，原入口 artifacts/SayInput.exe 文件版本 1.5.1.0，已启动。构建后仅补充测试代码和记录，未运行测试或调用云端。
+- 旧版单次日志停止至输入完成 372 ms，其中尾帧到终稿 316 ms。二遍可能增加等待。下一步用相同中英混读样本核对实时全文、尾字、错误率和终稿延迟，再比较 SenseVoice Small INT8 与 Qwen3-ASR 0.6B 的 CPU 和峰值内存。尚未接入离线模型。
+
+## 2026-11-23：清理项目临时文件
+
+- 删除可重建的 `rust/target` 编译缓存，共 1,083 个文件，逻辑大小 1,163,243,516 字节。清理前确认目录位于项目内、没有重解析点或 Git 跟踪文件，也没有正在运行的 Cargo/Rust 编译进程。
+- 清理后通过 `Test-Path` 确认缓存目录已移除，使用 `Get-FileHash` 确认正式 EXE、ZIP 和校验文件与清理前一致。此次无需构建、运行测试或人工验收。下次按原流程构建时，Cargo 会重新生成缓存。
+
 ## 2026-10-22：v1.5.0 发布
 
 - 用户授权 push repo、创建 Release，并将版本增加0.1；从1.4.0升至1.5.0。Cargo清单/锁文件、PE资源、manifest、网络客户端标识及README已同步。直接在main提交Rust迁移与本轮界面/会话修正，逐项纳入旧.NET源码和开发文档的已有删除，不暂存历史bin/obj或artifacts变动；保留全部便携数据。

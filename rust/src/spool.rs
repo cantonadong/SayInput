@@ -13,6 +13,7 @@ struct State {
     cancelled: bool,
     committed: bool,
 }
+pub const PACKET_BYTES: usize = 6400;
 pub struct AudioSpool {
     state: Mutex<State>,
     changed: Condvar,
@@ -57,8 +58,11 @@ impl AudioSpool {
             return Err(AppError::Cancelled);
         }
         s.writer.write_all(pcm)?;
+        let before = s.bytes;
         s.bytes += pcm.len() as u64;
-        self.changed.notify_all();
+        if before / PACKET_BYTES as u64 != s.bytes / PACKET_BYTES as u64 {
+            self.changed.notify_one();
+        }
         Ok(())
     }
     pub fn finish(&self) -> AppResult<()> {
@@ -92,7 +96,7 @@ impl AudioSpool {
         &self,
         reader: &mut File,
         offset: &mut u64,
-        buffer: &mut [u8],
+        buffer: &mut [u8; PACKET_BYTES],
     ) -> AppResult<ReadStatus> {
         let mut s = self.state.lock().map_err(|_| AppError::Storage)?;
         while !s.cancelled && !s.finished && s.bytes - *offset < buffer.len() as u64 {

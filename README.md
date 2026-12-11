@@ -2,7 +2,7 @@
 
 Windows 10/11 x64 原生语音输入工具，使用 Rust 与 Windows 系统 API，无需安装 .NET。图标和提示音内嵌，程序入口为 [artifacts/SayInput.exe](artifacts/SayInput.exe)。
 
-下载 [v1.5.0 Windows x64](https://github.com/cantonadong/SayInput/releases/tag/v1.5.0)。ZIP 仅包含 `SayInput.exe` 和 SHA-256 校验文件；解压后运行，升级时保留原有 `data` 与 `recordings` 目录。
+下载 [v1.6.0 Windows x64](https://github.com/cantonadong/SayInput/releases/tag/v1.6.0)。ZIP 仅包含 `SayInput.exe` 和 SHA-256 校验文件；解压后运行，升级时保留原有 `data` 与 `recordings` 目录。
 
 ## 使用
 
