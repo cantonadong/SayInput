@@ -25,7 +25,7 @@ pub struct SeedResponse {
     pub error_code: Option<u32>,
 }
 pub fn encode_configuration() -> AppResult<Vec<u8>> {
-    let json = serde_json::json!({"user":{"uid":"sayinput"},"audio":{"format":"pcm","codec":"raw","rate":16000,"bits":16,"channel":1},"request":{"model_name":"bigmodel","enable_itn":true,"enable_punc":true,"enable_nonstream":true,"show_utterances":false,"result_type":"full"}});
+    let json = serde_json::json!({"user":{"uid":"sayinput"},"audio":{"format":"pcm","codec":"raw","rate":16000,"bits":16,"channel":1},"request":{"model_name":"bigmodel","enable_itn":true,"enable_punc":true,"enable_ddc":true,"enable_nonstream":true,"show_utterances":false,"result_type":"full"}});
     encode(
         &serde_json::to_vec(&json).map_err(|_| AppError::Protocol)?,
         1,

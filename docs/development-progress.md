@@ -1,5 +1,17 @@
 # VoiceTyper 开发进展
 
+## 2026-12-13 开启语义顺滑（去口头禅、重复）
+
+- 依据火山引擎大模型流式识别文档（最近更新 2026.08.06），`request.enable_ddc` 为语义顺滑，默认 false，用于删除停顿词、语气词和语义重复词；不处理改口和书面语改写。rust/src/speech.rs 配置帧加入 `"enable_ddc":true`，其余参数不变。
+- 调研结论：词库可用 `corpus.context` 热词直传（双向流式上限 100 tokens）或自学习平台表；改口与书面语提炼需另接大模型，留作“文字润色”页后续工作。
+- powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-rust.ps1 成功，部署哈希一致，artifacts/SayInput.exe 大小 1518080 字节，SHA-256 0F92A0D73FEA92010ED40A2913A649296F0FCFA494BE8CA1F17AEAD390B79123，已以 --background 重启。未运行测试、未调用云端。
+- 下一步：用户真实录音确认口头禅和重复被去除、有意重复未被误删、终稿延迟无明显增加；若 2.0 二遍链路不支持该参数导致报错，回退此项。
+
+## 2026-12-12 发布核对与本地清理
+
+- 已核对远端 main 和 v1.6.0 均指向 782add4，正式 Release 两个附件摘要与本地一致。
+- 确认无构建进程、跟踪文件或重解析点后，仅删除 rust/target 下可重建的 585 个文件，共 287577418 字节。Test-Path 确认目录已移除，Get-FileHash 核对 v1.6.0 EXE 和 ZIP 与校验文件一致。保留历史发布包、便携数据及原有工作区状态。未运行测试或重建，下次构建将重新生成缓存。
+
 ## 2026-12-12 SayInput v1.6.0 发布
 
 - 按用户要求从上次发布的 1.5.0 增加 0.1，同步 Cargo、PE、manifest、客户端标识及 README。正常 Windows 用户的 gh auth status 确认 keyring 有效，git fetch origin main 后分支差异 0/0。
