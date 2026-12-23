@@ -1,5 +1,5 @@
 param(
-    [string]$ToolchainPath = 'D:/Dev/MindLite/target/toolchain-download/llvm-mingw-20261006-ucrt-x86_64',
+    [string]$ToolchainPath = 'D:/Program/llvm-mingw',
     [switch]$CheckOnly,
     [switch]$Lint,
     [switch]$BuildOnly
