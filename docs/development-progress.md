@@ -1,5 +1,20 @@
 # VoiceTyper 开发进展
 
+## 2026-12-31 SayInput v1.7.0 发布
+
+- 用户授权推送并发布 Release，按惯例从 1.6.0 增加 0.1，同步 Cargo、PE、manifest、客户端标识及 README。包含语义顺滑（enable_ddc）与长文本一次性粘贴上屏。
+- scripts/build-rust.ps1 -Lint 与 scripts/build-rust.ps1 均成功，FileVersion 1.7.0.0，EXE SHA-256 6b275b7a734a7e46f82f23f8a45aae7168ef30c37a2e14b84486edbf56261965，已重启且响应正常。ZIP 仅含 SayInput.exe 和 SHA256SUMS.txt，包内 EXE 与部署文件哈希一致，ZIP SHA-256 为 b6729e598272c49afa607bf42570d4ed4d1ffa11ca4912a1119900d10f8072a1。
+- 未运行测试。artifacts 未被 Git 跟踪，不提交。Release 地址：https://github.com/cantonadong/SayInput/releases/tag/v1.7.0 。
+- 下一步：人工验收长文本一次上屏、剪贴板恢复，以及语义顺滑效果。
+
+## 2026-12-31 长文本改为一次性粘贴上屏
+
+- 用户反馈长内容分批跳动上屏，内容不丢。终稿原本就是一次提交，但以逐字 KEYEVENTF_UNICODE 按键事件发送，目标应用逐字处理并分段重绘，据代码判断这是跳动原因，尚未实测复现。
+- rust/src/input.rs：超过 30 个 UTF-16 单元时优先经剪贴板 Ctrl+V 一次上屏，随后恢复原剪贴板；短文本仍逐字发送。传统控制台、mintty、PuTTY 不走粘贴。剪贴板无法打开或无法完整备份时，在未发送任何按键的前提下退回逐字输入，避免重复。临时文本带 ExcludeClipboardContentFromMonitorProcessing 标记，不进入剪贴板历史和云同步。
+- 已知风险：粘贴后固定等待 350 ms 即恢复剪贴板，响应更慢的应用（如远程桌面）可能粘贴出旧内容；不支持 Ctrl+V 的应用无法被检测到。两种情况都可用托盘“复制最后文本”找回。
+- powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-rust.ps1 -Lint（fmt --check、Clippy）与 scripts/build-rust.ps1 均成功，部署哈希一致，artifacts/SayInput.exe 大小 1520128 字节，SHA-256 C673DD6FF5D69F3A1E499FEB01155C77F911741924251116E6AF48748F7F7B12，已以 --background 重启且响应正常。未运行测试，版本号未变，未提交。
+- 下一步：用户在常用应用中说一段长内容，确认一次上屏、不重复，且原剪贴板内容（文字、图片）恢复。若出现粘贴旧内容，改为更长等待或延迟渲染确认读取。
+
 ## 2026-12-13 开启语义顺滑（去口头禅、重复）
 
 - 依据火山引擎大模型流式识别文档（最近更新 2026.08.06），`request.enable_ddc` 为语义顺滑，默认 false，用于删除停顿词、语气词和语义重复词；不处理改口和书面语改写。rust/src/speech.rs 配置帧加入 `"enable_ddc":true`，其余参数不变。

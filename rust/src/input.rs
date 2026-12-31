@@ -46,6 +46,16 @@ impl Target {
         }
     }
 }
+/// Longer text is pasted in one step: targets handle synthesized keystrokes one
+/// character at a time and visibly repaint in bursts.
+const PASTE_THRESHOLD: usize = 30;
+/// Consoles where Ctrl+V may reach the running program instead of pasting.
+fn accepts_paste(target: Target) -> bool {
+    let mut buffer = [0u16; 64];
+    let len = unsafe { GetClassNameW(HWND(target.hwnd as *mut _), &mut buffer) } as usize;
+    let class = String::from_utf16_lossy(&buffer[..len]);
+    !["ConsoleWindowClass", "mintty", "PuTTY"].contains(&class.as_str())
+}
 fn modifiers() -> bool {
     unsafe {
         [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN]
@@ -87,6 +97,13 @@ pub fn inject(target: Target, text: &str, cancel: &Cancel) -> AppResult<()> {
         thread::sleep(Duration::from_millis(20));
     }
     check_cancel(cancel)?;
+    if text.encode_utf16().count() > PASTE_THRESHOLD
+        && accepts_paste(target)
+        && paste(target, text, cancel)?
+    {
+        return Ok(());
+    }
+    check_cancel(cancel)?;
     if target.foreground() && !modifiers() {
         let inputs = text
             .encode_utf16()
@@ -106,14 +123,29 @@ pub fn inject(target: Target, text: &str, cancel: &Cancel) -> AppResult<()> {
             return Err(AppError::Input);
         }
     }
-    check_cancel(cancel)?;
-    let clipboard = Clipboard::open()?;
-    let saved = Snapshot::capture_locked(&clipboard)?;
-    check_cancel(cancel)?;
-    if let Err(error) = write_text_locked(text, &clipboard) {
-        let _ = saved.restore_locked(&clipboard);
-        return Err(error);
+    if paste(target, text, cancel)? {
+        Ok(())
+    } else {
+        Err(AppError::Input)
     }
+}
+/// Returns `Ok(false)` only when no keystroke was sent, so the caller can safely
+/// use another method without duplicating text.
+fn paste(target: Target, text: &str, cancel: &Cancel) -> AppResult<bool> {
+    check_cancel(cancel)?;
+    let Ok(clipboard) = Clipboard::open() else {
+        return Ok(false);
+    };
+    // Never overwrite clipboard content that cannot be restored.
+    let Ok(saved) = Snapshot::capture_locked(&clipboard) else {
+        return Ok(false);
+    };
+    check_cancel(cancel)?;
+    if write_text_locked(text, &clipboard).is_err() {
+        let _ = saved.restore_locked(&clipboard);
+        return Ok(false);
+    }
+    exclude_from_history(&clipboard);
     let version = unsafe { GetClipboardSequenceNumber() };
     drop(clipboard);
     let _restore = Restore {
@@ -122,7 +154,7 @@ pub fn inject(target: Target, text: &str, cancel: &Cancel) -> AppResult<()> {
     };
     check_cancel(cancel)?;
     if !target.foreground() || modifiers() {
-        return Err(AppError::Input);
+        return Ok(false);
     }
     let batch = [
         key(VK_CONTROL, KEYBD_EVENT_FLAGS(0), 0),
@@ -131,14 +163,32 @@ pub fn inject(target: Target, text: &str, cancel: &Cancel) -> AppResult<()> {
         key(VK_CONTROL, KEYEVENTF_KEYUP, 0),
     ];
     check_cancel(cancel)?;
-    if unsafe { SendInput(&batch, std::mem::size_of::<INPUT>() as i32) } != 4 {
+    let sent = unsafe { SendInput(&batch, std::mem::size_of::<INPUT>() as i32) };
+    if sent == 0 {
+        return Ok(false);
+    }
+    if sent != 4 {
         unsafe {
             SendInput(&batch[2..], std::mem::size_of::<INPUT>() as i32);
         }
         return Err(AppError::Input);
     }
     thread::sleep(Duration::from_millis(350));
-    Ok(())
+    Ok(true)
+}
+/// Keeps the temporary transcript out of clipboard history and cloud sync.
+fn exclude_from_history(_clipboard: &Clipboard) {
+    unsafe {
+        let format = RegisterClipboardFormatW(w!("ExcludeClipboardContentFromMonitorProcessing"));
+        if format == 0 {
+            return;
+        }
+        if let Ok(block) = memory(&[0; 4])
+            && SetClipboardData(format, Some(HANDLE(block.0.0))).is_ok()
+        {
+            std::mem::forget(block);
+        }
+    }
 }
 struct Clipboard(HWND);
 impl Clipboard {
